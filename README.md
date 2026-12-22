@@ -1,141 +1,92 @@
-**Note:** This project is a fork of `opentelemetry-demo`. Thanks to the team and contributors for opensourcing this wonderful demo project. Definitely one of the best on internet.
+# DevOps Microservices Project — CI/CD & Observability on Kubernetes
 
-<!-- markdownlint-disable-next-line -->
-# <img src="https://opentelemetry.io/img/logos/opentelemetry-logo-nav.png" alt="OTel logo" width="45"> OpenTelemetry Demo
+A hands-on DevOps project built on the [OpenTelemetry Demo](https://github.com/open-telemetry/opentelemetry-demo) ("Astronomy Shop"): a polyglot microservices system used to practise containerisation, Kubernetes deployment, CI/CD automation, and end-to-end observability with OpenTelemetry, Prometheus, Grafana and Jaeger.
 
-[![Slack](https://img.shields.io/badge/slack-@cncf/otel/demo-brightgreen.svg?logo=slack)](https://cloud-native.slack.com/archives/C03B4CWV4DA)
-[![Version](https://img.shields.io/github/v/release/open-telemetry/opentelemetry-demo?color=blueviolet)](https://github.com/open-telemetry/opentelemetry-demo/releases)
-[![Commits](https://img.shields.io/github/commits-since/open-telemetry/opentelemetry-demo/latest?color=ff69b4&include_prereleases)](https://github.com/open-telemetry/opentelemetry-demo/graphs/commit-activity)
-[![Downloads](https://img.shields.io/docker/pulls/otel/demo)](https://hub.docker.com/r/otel/demo)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?color=red)](https://github.com/open-telemetry/opentelemetry-demo/blob/main/LICENSE)
-[![Integration Tests](https://github.com/open-telemetry/opentelemetry-demo/actions/workflows/run-integration-tests.yml/badge.svg)](https://github.com/open-telemetry/opentelemetry-demo/actions/workflows/run-integration-tests.yml)
-[![Artifact Hub](https://img.shields.io/endpoint?url=https://artifacthub.io/badge/repository/opentelemetry-demo)](https://artifacthub.io/packages/helm/opentelemetry-helm/opentelemetry-demo)
-[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/9247/badge)](https://www.bestpractices.dev/en/projects/9247)
+> **Attribution:** the application services are a fork of the upstream OpenTelemetry Demo (Apache 2.0) — credit to the OpenTelemetry team and contributors. My work in this repository is the DevOps layer: the CI/CD pipeline, container build/publish automation, and Kubernetes manifest management described below.
 
-## Welcome to the OpenTelemetry Astronomy Shop Demo
+![Kubernetes](https://img.shields.io/badge/Kubernetes-Manifests-326CE5?style=flat-square&logo=kubernetes&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose%20%2B%20Hub-2496ED?style=flat-square&logo=docker&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-CI%2FCD-2088FF?style=flat-square&logo=githubactions&logoColor=white)
+![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-Traces%20%2B%20Metrics-425CC7?style=flat-square&logo=opentelemetry&logoColor=white)
+![Prometheus](https://img.shields.io/badge/Prometheus-Metrics-E6522C?style=flat-square&logo=prometheus&logoColor=white)
+![Grafana](https://img.shields.io/badge/Grafana-Dashboards-F46800?style=flat-square&logo=grafana&logoColor=white)
 
-This repository contains the OpenTelemetry Astronomy Shop, a microservice-based
-distributed system intended to illustrate the implementation of OpenTelemetry in
-a near real-world environment.
+## Architecture
 
-Our goals are threefold:
+```mermaid
+flowchart LR
+    User[User / load generator] --> Proxy[Frontend proxy]
+    Proxy --> FE[Frontend]
+    FE --> Cart[Cart]
+    FE --> Catalog[Product catalog]
+    FE --> Checkout[Checkout]
+    Checkout --> Payment[Payment]
+    Checkout --> Shipping[Shipping]
+    Checkout --> Email[Email]
+    Checkout --> Currency[Currency]
+    FE --> Rec[Recommendation]
+    FE --> Ads[Ad service]
+    Cart --> Valkey[(Valkey)]
+    Checkout --> Kafka[(Kafka)]
+    Kafka --> Accounting[Accounting]
+    Kafka --> Fraud[Fraud detection]
+    subgraph Observability
+        OTel[OTel Collector] --> Jaeger[Jaeger traces]
+        OTel --> Prom[Prometheus metrics]
+        Prom --> Grafana[Grafana dashboards]
+        OTel --> OpenSearch[OpenSearch logs]
+    end
+    FE -. telemetry .-> OTel
+    Checkout -. telemetry .-> OTel
+    Catalog -. telemetry .-> OTel
+```
 
-- Provide a realistic example of a distributed system that can be used to
-  demonstrate OpenTelemetry instrumentation and observability.
-- Build a base for vendors, tooling authors, and others to extend and
-  demonstrate their OpenTelemetry integrations.
-- Create a living example for OpenTelemetry contributors to use for testing new
-  versions of the API, SDK, and other components or enhancements.
+Roughly 20 services (Go, Java, Python, Node.js, .NET, Rust, C++, PHP, Ruby, Elixir across the upstream demo) communicate over gRPC/HTTP, with Kafka for asynchronous order processing and feature flags via flagd.
 
-We've already made [huge
-progress](https://github.com/open-telemetry/opentelemetry-demo/blob/main/CHANGELOG.md),
-and development is ongoing. We hope to represent the full feature set of
-OpenTelemetry across its languages in the future.
+## What I built in this repo
 
-If you'd like to help (**which we would love**), check out our [contributing
-guidance](./CONTRIBUTING.md).
+**CI/CD pipeline (`.github/workflows/ci.yaml`)** — on pull requests to `main`, for the product-catalog service:
 
-If you'd like to extend this demo or maintain a fork of it, read our
-[fork guidance](https://opentelemetry.io/docs/demo/forking/).
+1. **Build & test** — Go 1.22 build plus `go test ./...`.
+2. **Code quality** — golangci-lint.
+3. **Containerise & publish** — Docker image built and pushed to Docker Hub, tagged with the workflow run ID.
+4. **GitOps-style manifest update** — a follow-up job rewrites the image tag in `kubernetes/productcatalog/deploy.yaml` and commits it back, keeping the desired state in Git in sync with the latest published image.
 
-## Quick start
+**Deployment assets used and managed:**
 
-You can be up and running with the demo in a few minutes. Check out the docs for
-your preferred deployment method:
+- `kubernetes/` — per-service Kubernetes manifests (deployments, services, service account) plus a `complete-deploy.yaml` for the full stack.
+- `docker-compose.yml` (and minimal/test variants) — full local stack including the observability backends.
+- `src/otel-collector`, `src/prometheus`, `src/grafana`, `src/jaeger`, `src/opensearch` — telemetry pipeline configuration: services emit traces/metrics/logs to the OpenTelemetry Collector, which routes them to Jaeger, Prometheus/Grafana and OpenSearch.
 
-- [Docker](https://opentelemetry.io/docs/demo/docker_deployment/)
-- [Kubernetes](https://opentelemetry.io/docs/demo/kubernetes_deployment/)
+## Run it
 
-## Documentation
+**Docker Compose (full stack with observability):**
 
-For detailed documentation, see [Demo Documentation][docs]. If you're curious
-about a specific feature, the [docs landing page][docs] can point you in the
-right direction.
+```bash
+docker compose up
+# Storefront: http://localhost:8080
+# Grafana:    http://localhost:8080/grafana
+# Jaeger UI:  http://localhost:8080/jaeger/ui
+```
 
-## Demos featuring the Astronomy Shop
+**Kubernetes:**
 
-We welcome any vendor to fork the project to demonstrate their services and
-adding a link below. The community is committed to maintaining the project and
-keeping it up to date for you.
+```bash
+kubectl apply -f kubernetes/complete-deploy.yaml
+kubectl get pods
+```
 
-|                           |                |                                  |
-|---------------------------|----------------|----------------------------------|
-| [AlibabaCloud LogService] | [Elastic]      | [OpenSearch]                     |
-| [AppDynamics]             | [Google Cloud] | [Sentry]                         |
-| [Aspecto]                 | [Grafana Labs] | [ServiceNow Cloud Observability] |
-| [Axiom]                   | [Guance]       | [Splunk]                         |
-| [Axoflow]                 | [Honeycomb.io] | [Sumo Logic]                     |
-| [Azure Data Explorer]     | [Instana]      | [TelemetryHub]                   |
-| [Coralogix]               | [Kloudfuse]    | [Teletrace]                      |
-| [Dash0]                   | [Liatrio]      | [Tracetest]                      |
-| [Datadog]                 | [Logz.io]      | [Uptrace]                        |
-| [Dynatrace]               | [New Relic]    |                                  |
+## Key learnings
 
-## Contributing
+- **Operating a real microservices topology:** service discovery, inter-service gRPC contracts, and debugging failures that only appear across service boundaries.
+- **Observability as a system:** how the OpenTelemetry Collector decouples instrumentation from backends, and how traces (Jaeger), metrics (Prometheus/Grafana) and logs (OpenSearch) complement each other during incident investigation.
+- **CI/CD for containers:** gating image publication on build + tests + lint, immutable per-run image tags, and updating Kubernetes manifests from CI so Git remains the source of truth for what is deployed.
+- **Configuration management:** environment-based config across Compose and Kubernetes, and feature-flag-driven behaviour with flagd.
 
-To get involved with the project see our [CONTRIBUTING](CONTRIBUTING.md)
-documentation. Our [SIG Calls](CONTRIBUTING.md#join-a-sig-call) are every other
-Monday at 8:30 AM PST and anyone is welcome.
+## Upstream
 
-## Project leadership
+Application code: [open-telemetry/opentelemetry-demo](https://github.com/open-telemetry/opentelemetry-demo), licensed under Apache 2.0. See [opentelemetry.io/docs/demo](https://opentelemetry.io/docs/demo/) for upstream documentation.
 
-[Maintainers](https://github.com/open-telemetry/community/blob/main/guides/contributor/membership.md#maintainer)
-([@open-telemetry/demo-maintainers](https://github.com/orgs/open-telemetry/teams/demo-maintainers)):
+---
 
-- [Juliano Costa](https://github.com/julianocosta89), Datadog
-- [Mikko Viitanen](https://github.com/mviitane), Dynatrace
-- [Pierre Tessier](https://github.com/puckpuck), Honeycomb
-
-[Approvers](https://github.com/open-telemetry/community/blob/main/guides/contributor/membership.md#approver)
-([@open-telemetry/demo-approvers](https://github.com/orgs/open-telemetry/teams/demo-approvers)):
-
-- [Cedric Ziel](https://github.com/cedricziel) Grafana Labs
-- [Penghan Wang](https://github.com/wph95), AppDynamics
-- [Reiley Yang](https://github.com/reyang), Microsoft
-- [Roger Coll](https://github.com/rogercoll), Elastic
-- [Ziqi Zhao](https://github.com/fatsheep9146), Alibaba
-
-Emeritus:
-
-- [Austin Parker](https://github.com/austinlparker)
-- [Carter Socha](https://github.com/cartersocha)
-- [Michael Maxwell](https://github.com/mic-max)
-- [Morgan McLean](https://github.com/mtwo)
-
-### Thanks to all the people who have contributed
-
-[![contributors](https://contributors-img.web.app/image?repo=open-telemetry/opentelemetry-demo)](https://github.com/open-telemetry/opentelemetry-demo/graphs/contributors)
-
-[docs]: https://opentelemetry.io/docs/demo/
-
-<!-- Links for Demos featuring the Astronomy Shop section -->
-
-[AlibabaCloud LogService]: https://github.com/aliyun-sls/opentelemetry-demo
-[AppDynamics]: https://www.appdynamics.com/blog/cloud/how-to-observe-opentelemetry-demo-app-in-appdynamics-cloud/
-[Aspecto]: https://github.com/aspecto-io/opentelemetry-demo
-[Axiom]: https://play.axiom.co/axiom-play-qf1k/dashboards/otel.traces.otel-demo-traces
-[Axoflow]: https://axoflow.com/opentelemetry-support-in-more-detail-in-axosyslog-and-syslog-ng/
-[Azure Data Explorer]: https://github.com/Azure/Azure-kusto-opentelemetry-demo
-[Coralogix]: https://coralogix.com/blog/configure-otel-demo-send-telemetry-data-coralogix
-[Dash0]: https://github.com/dash0hq/opentelemetry-demo
-[Datadog]: https://docs.datadoghq.com/opentelemetry/guide/otel_demo_to_datadog
-[Dynatrace]: https://www.dynatrace.com/news/blog/opentelemetry-demo-application-with-dynatrace/
-[Elastic]: https://github.com/elastic/opentelemetry-demo
-[Google Cloud]: https://github.com/GoogleCloudPlatform/opentelemetry-demo
-[Grafana Labs]: https://github.com/grafana/opentelemetry-demo
-[Guance]: https://github.com/GuanceCloud/opentelemetry-demo
-[Honeycomb.io]: https://github.com/honeycombio/opentelemetry-demo
-[Instana]: https://github.com/instana/opentelemetry-demo
-[Kloudfuse]: https://github.com/kloudfuse/opentelemetry-demo
-[Liatrio]: https://github.com/liatrio/opentelemetry-demo
-[Logz.io]: https://logz.io/learn/how-to-run-opentelemetry-demo-with-logz-io/
-[New Relic]: https://github.com/newrelic/opentelemetry-demo
-[OpenSearch]: https://github.com/opensearch-project/opentelemetry-demo
-[Sentry]: https://github.com/getsentry/opentelemetry-demo
-[ServiceNow Cloud Observability]: https://docs.lightstep.com/otel/quick-start-operator#send-data-from-the-opentelemetry-demo
-[Splunk]: https://github.com/signalfx/opentelemetry-demo
-[Sumo Logic]: https://www.sumologic.com/blog/common-opentelemetry-demo-application/
-[TelemetryHub]: https://github.com/TelemetryHub/opentelemetry-demo/tree/telemetryhub-backend
-[Teletrace]: https://github.com/teletrace/opentelemetry-demo
-[Tracetest]: https://github.com/kubeshop/opentelemetry-demo
-[Uptrace]: https://github.com/uptrace/uptrace/tree/master/example/opentelemetry-demo
+DevOps layer by [Vishwas Amrutha](https://github.com/vishwas-amrutha) · [LinkedIn](https://linkedin.com/in/vishwas-amrutha)
